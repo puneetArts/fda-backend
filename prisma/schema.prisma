@@ -1,0 +1,166 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  extensions = [uuidOssp(map: "uuid-ossp")]
+}
+
+enum Role {
+  CUSTOMER
+  PARTNER
+  DELIVERY_PARTNER
+  ADMIN
+}
+
+enum OrderStatus {
+  PAYMENT_PENDING
+  ACCEPTED
+  PREPARING
+  READY_FOR_PICKUP
+  OUT_FOR_DELIVERY
+  DELIVERED
+  CANCELLED
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+}
+
+model User {
+  id           String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  phone        String   @unique
+  email        String?  @unique
+  name         String?
+  roles        Role[]   @default([CUSTOMER])
+  isActive     Boolean  @default(true)
+  isVerified   Boolean  @default(false)
+  refreshToken String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  restaurants  Restaurant[]
+  orders       Order[]
+  deliveryPartner DeliveryPartner?
+
+  @@map("users")
+}
+
+model DeliveryPartner {
+  id            String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  userId        String   @unique @db.Uuid
+  firstName     String?
+  lastName      String?
+  gender        String?  // MALE, FEMALE, OTHER
+  aadhaarNumber String?
+  panNumber     String?
+  city          String?
+  workArea      String?
+  fuelType      String?  // ELECTRIC, PETROL
+  vehicleType   String   @default("BIKE")  // BIKE, SCOOTER, CYCLE
+  vehicleNumber String?
+  pendingFuelType   String?
+  pendingVehicleType String?
+  pendingVehicleNumber String?
+  pendingUpdatedAt DateTime?
+  isOnline      Boolean  @default(false)
+  isApproved    Boolean  @default(false)
+  totalEarnings Int      @default(0)       // in paise
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  user          User     @relation(fields: [userId], references: [id])
+  deliveries    Order[]
+
+  @@map("delivery_partners")
+}
+
+model Restaurant {
+  id          String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  ownerId     String   @db.Uuid
+  name        String
+  description String?
+  address     String
+  city        String
+  state       String
+  pincode     String
+  latitude    Float
+  longitude   Float
+  phone       String?
+  cuisines    String[]
+  imageUrl    String?
+  isVeg       Boolean  @default(false)
+  isActive    Boolean  @default(true)
+  isApproved  Boolean  @default(false)
+  openingTime String   @default("09:00")
+  closingTime String   @default("23:00")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  owner       User       @relation(fields: [ownerId], references: [id])
+  foodItems   FoodItem[]
+  orders      Order[]
+
+  @@map("restaurants")
+}
+
+model FoodItem {
+  id           String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  restaurantId String   @db.Uuid
+  name         String
+  description  String?
+  price        Int      // stored in paise (₹1 = 100 paise)
+  category     String?
+  imageUrl     String?
+  isVeg        Boolean  @default(false)
+  isAvailable  Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  restaurant   Restaurant      @relation(fields: [restaurantId], references: [id])
+  orderItems   OrderLineItem[]
+
+  @@map("food_items")
+}
+
+model Order {
+  id              String        @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  userId          String        @db.Uuid
+  restaurantId    String        @db.Uuid
+  totalAmount     Int           // in paise
+  status          OrderStatus   @default(PAYMENT_PENDING)
+  paymentStatus   PaymentStatus @default(PENDING)
+  paymentId       String?       // Razorpay payment ID
+  razorpayOrderId String?       // Razorpay order ID
+  idempotencyKey  String        @unique
+  deliveryAddress Json          // { street, city, state, pincode }
+  deliveryPartnerId String?     @db.Uuid
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  user            User            @relation(fields: [userId], references: [id])
+  restaurant      Restaurant      @relation(fields: [restaurantId], references: [id])
+  deliveryPartner DeliveryPartner? @relation(fields: [deliveryPartnerId], references: [id])
+  lineItems       OrderLineItem[]
+
+  @@map("orders")
+}
+
+model OrderLineItem {
+  id             String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  orderId        String   @db.Uuid
+  foodItemId     String   @db.Uuid
+  quantity       Int
+  historicalPrice Int     // price locked at time of order (in paise)
+  itemName       String   // name locked at time of order
+
+  order          Order    @relation(fields: [orderId], references: [id])
+  foodItem       FoodItem @relation(fields: [foodItemId], references: [id])
+
+  @@map("order_line_items")
+}
